@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deriv Digit Transition Analyzer — CSV + Live Market</title>
+<style>
+:root{--navy:#081426;--gold:#e9bd68;--cream:#f7f3e9;--ink:#172235;--muted:#637086;--line:#d9dfE8;--green:#16794b;--red:#b42318}
+*{box-sizing:border-box}body{margin:0;background:var(--cream);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink)}
+main{max-width:760px;margin:auto;padding:18px}.hero{background:var(--navy);color:white;border-radius:18px;padding:20px}.hero h1{font-size:1.35rem;margin:0 0 8px}.hero p{margin:0;color:#e6eaf1;line-height:1.45}
+.panel{background:white;border:1px solid var(--line);border-radius:16px;padding:16px;margin-top:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:1}
+button,select{font:inherit;border-radius:11px;padding:13px;border:1px solid #b7c1cf}
+button{font-weight:700;cursor:pointer;background:var(--navy);color:white;border-color:var(--navy)}button.gold{background:var(--gold);color:var(--navy);border-color:var(--gold)}button:disabled{opacity:.5;cursor:not-allowed}
+.status{padding:10px 12px;border-radius:10px;background:#eef2f7;font-size:.92rem;margin-top:10px}.digit{font-size:4.5rem;line-height:1.1;font-weight:800;color:var(--navy);text-align:center}.biglabel{text-align:center;color:var(--muted);font-size:.9rem}.count{font-size:1.5rem;font-weight:800;text-align:center}.small{font-size:.88rem;color:var(--muted);line-height:1.45}.good{color:var(--green)}.bad{color:var(--red)}.statgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.stat{background:#f5f7fa;padding:12px;border-radius:10px}.stat b{display:block;font-size:1.15rem}.stat span{font-size:.82rem;color:var(--muted)}.hidden{display:none}ul{padding-left:20px}.footer{font-size:.8rem;color:var(--muted);margin:14px 2px}
+
+.heatmap{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;margin-top:10px}.heatcell{font-size:.72rem;text-align:center;padding:6px 0;border-radius:4px;background:#edf1f5;color:#26364a}.heatcell.hot{background:#e9bd68;color:#081426;font-weight:800}.meter{height:8px;background:#e7ebf0;border-radius:99px;overflow:hidden;margin-top:5px}.meter span{display:block;height:100%;background:#16794b}.tag{display:inline-block;border-radius:99px;padding:4px 8px;background:#eef2f7;font-size:.8rem;margin:3px}.warning{background:#fff5db;color:#704f00}.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.subhead{font-size:1rem;margin:0 0 8px}@media(max-width:430px){.heatcell{font-size:.62rem;padding:5px 0}.split{grid-template-columns:1fr}}
+</style>
+</head>
+<body><main>
+<section class="hero"><h1>Deriv Digit — CSV + Live Transition Analyzer</h1><p>Reads the latest live digit, looks up the most frequent follower in your uploaded CSV, checks recent live-market transitions, and gives you a 30-second manual-entry window. It does not place trades.</p></section>
+<section class="panel">
+<div class="row">
+<label>Market<select id="market"><option value="1HZ100V">Volatility 100 (1s)</option><option value="R_100">Volatility 100</option><option value="1HZ50V">Volatility 50 (1s)</option><option value="R_50">Volatility 50</option><option value="1HZ25V">Volatility 25 (1s)</option><option value="R_25">Volatility 25</option></select></label>
+<label>History used<select id="lookback"><option value="100">Last 100 ticks</option><option value="200">Last 200 ticks</option><option value="300" selected>Last 300 ticks</option><option value="500">Last 500 ticks</option></select></label>
+</div>
+<div class="row" style="margin-top:10px"><button id="connect">Connect live ticks</button><button id="disconnect" disabled>Disconnect</button></div>
+<div id="status" class="status">Not connected. Connect to receive live tick data.</div>
+<div class="statgrid" style="margin-top:12px">
+<div class="stat"><span>Ticks held by Render server</span><b id="tickCount">0</b></div>
+<div class="stat"><span>Latest quote</span><b id="quote">—</b></div>
+<div class="stat"><span>Latest digit</span><b id="lastDigit">—</b></div>
+<div class="stat"><span>Last tick time</span><b id="tickTime">—</b></div>
+</div>
+</section>
+<section class="panel">
+<h2 style="margin:0 0 8px;font-size:1.1rem">Get one prediction</h2>
+<p class="small">This button does not place a trade. Each press makes a new analysis from the ticks collected so far. Wait for enough ticks before requesting a signal.</p>
+<button id="analyze" class="gold" style="width:100%;font-size:1.08rem" disabled>ANALYZE NEXT DIGIT</button>
+<div id="predictionArea" class="hidden" style="margin-top:16px">
+<div class="biglabel">NEXT DIGIT ESTIMATE (DIGIT MATCH)</div>
+<div id="predDigit" class="digit">—</div>
+<div id="predSummary" class="biglabel"></div>
+<div class="statgrid" style="margin-top:12px">
+<div class="stat"><span>CSV follower for latest digit</span><b id="csvFollower">—</b></div>
+<div class="stat"><span>CSV historical match rate</span><b id="csvRate">—</b></div>
+<div class="stat"><span>Recent live-market follower</span><b id="liveFollower">—</b></div>
+<div class="stat"><span>Live transition sample count</span><b id="liveSamples">—</b></div>
+</div>
+<div id="modelNote" class="status"></div>
+<div id="countdown" class="count" style="margin-top:10px"></div>
+<div id="windowStatus" class="status"></div>
+<div class="row" style="margin-top:10px"><button id="copyDigit">Copy digit</button><button id="clearPrediction">Clear / ready for next</button></div>
+</div>
+</section>
+<section class="panel" id="signalsPanel">
+<h2 style="margin:0 0 8px;font-size:1.1rem">Live digit intelligence — NexTrader-style indicators</h2>
+<p class="small">These indicators are calculated by this app from the same live Deriv ticks. They are not NexTrader's private AI recommendation or confidence score; no public endpoint for that proprietary output has been verified.</p>
+<div class="statgrid">
+<div class="stat"><span>Even / odd split</span><b id="evenOdd">—</b><div class="meter"><span id="evenBar" style="width:50%"></span></div></div>
+<div class="stat"><span>Under 5 / over 4 (0–4 / 5–9)</span><b id="underOver">—</b><div class="meter"><span id="underBar" style="width:50%"></span></div></div>
+<div class="stat"><span>Current even/odd streak</span><b id="eoStreak">—</b></div>
+<div class="stat"><span>Current low/high streak</span><b id="hlStreak">—</b></div>
+<div class="stat"><span>Recent average digit</span><b id="avgDigit">—</b></div>
+<div class="stat"><span>Recent mode digit</span><b id="modeDigit">—</b></div>
+<div class="stat"><span>Two-digit pattern</span><b id="lastPair">—</b></div>
+<div class="stat"><span>Pattern follower</span><b id="pairFollower">—</b></div>
+</div>
+<h3 class="subhead" style="margin-top:16px">Combined candidate ranking</h3>
+<p id="combinedSummary" class="small">Waiting for enough live ticks.</p>
+<div id="candidateRanking"></div>
+<h3 class="subhead" style="margin-top:16px">Two-digit pattern heatmap (00–99)</h3>
+<p class="small">Each cell is the observed frequency of that pair in the selected recent sample. Highlighted cells are the most frequent in this sample, not guaranteed predictors.</p>
+<div id="heatmap" class="heatmap"></div>
+<h3 class="subhead" style="margin-top:16px">Hot / cold digits</h3><div id="hotCold"></div>
+<div class="status warning" style="margin-top:12px">Important: this combines your CSV transition model with live transition and pattern statistics. The displayed score is a heuristic ranking, not a validated probability or an official NexTrader AI signal. A random next digit may not follow any observed pattern.</div>
+</section>
+<section class="panel">
+<h2 style="margin:0 0 8px;font-size:1.1rem">How the estimate is chosen</h2>
+<p class="small">The CSV model was calculated from your 2,239-tick 1HZ100V file. It maps the current digit to the most frequent digit that followed it in that file. The live-market check separately counts transitions in your recent ticks. If the market selected is not 1HZ100V, the CSV mapping is only a comparison reference, not a market-matched model. These are historical frequencies, not reliable odds for the next tick.</p>
+<div class="statgrid">
+<div class="stat"><span>Samples for chosen transition</span><b id="transitionSamples">—</b></div>
+<div class="stat"><span>Historical transition rate</span><b id="transitionRate">—</b></div>
+<div class="stat"><span>Random baseline</span><b>10%</b></div>
+<div class="stat"><span>Current market history</span><b id="historyCount">0</b></div>
+</div>
+<p class="small">The Render server collects live ticks while its service is awake, even when this page is closed. Recent history is held in server memory and survives page reloads, but a server restart or free-host sleep can clear it. Render free hosting does not guarantee uninterrupted collection.</p>
+<p class="small">CSV source: deriv_digit_ticks.csv, 2,239 ticks from 1HZ100V. The mapping is embedded in this file; you do not need to upload the CSV again.</p>
+<p class="small" style="margin-bottom:0">Use demo mode only. Keep your stake fixed and do not use Martingale/recovery. A 30-second window is a convenience for manual entry, not a guarantee that the prediction remains valid.</p>
+</section>
+<div class="footer">Manual assistant only. It does not connect to, control, or start the official Deriv Bot. Check the market selected here matches the market in Deriv Bot.</div>
+</main>
+<script>
+(() => {
+'use strict';
+const CSV_MODEL = {"counts":[[28,23,23,20,22,15,21,22,30,17],[27,20,28,22,23,18,26,17,16,23],[28,27,19,33,27,25,26,25,19,14],[20,17,32,15,24,20,27,20,20,17],[29,22,25,21,26,32,21,29,24,22],[15,29,24,19,29,20,22,21,26,14],[19,19,24,22,29,23,19,26,26,18],[11,19,26,26,18,25,18,23,23,30],[24,26,23,17,32,24,25,17,22,24],[20,18,19,17,21,16,20,20,28,15]],"totals":[221,220,243,212,251,219,225,219,234,194],"best":[8,2,3,2,5,1,4,9,4,8],"bestCounts":[30,28,33,32,32,29,29,30,32,28],"rates":[0.13574660633484162,0.12727272727272726,0.13580246913580246,0.1509433962264151,0.12749003984063745,0.1324200913242009,0.1288888888888889,0.136986301369863,0.13675213675213677,0.14432989690721648],"sourceTicks":2239,"sourceTransitions":2238};
+const $ = id => document.getElementById(id);
+let ticks=[], count=0, lastQuote=null, lastDigit=null, predictionTimer=null, deadline=0, currentPrediction=null, activeMarket='';
+let serverConnected=false, lastServerEpoch=null, pollTimer=null, manualDisconnect=false;
+const STORAGE_KEY='derivDigitAnalyzerState_v3';
+function status(msg, cls=''){ $('status').textContent=msg; $('status').className='status '+cls; }
+function stopCountdown(){if(predictionTimer)clearInterval(predictionTimer);predictionTimer=null;deadline=0;}
+function saveState(){try{localStorage.setItem(STORAGE_KEY,JSON.stringify({market:activeMarket,ticks:ticks.slice(-600),count,lastQuote,lastDigit,savedAt:Date.now()}));}catch(e){}}
+function loadSavedState(market){try{const s=JSON.parse(localStorage.getItem(STORAGE_KEY)||'null');if(s&&s.market===market&&Array.isArray(s.ticks)){ticks=s.ticks.filter(t=>t&&Number.isInteger(t.digit)&&t.digit>=0&&t.digit<=9).slice(-600);count=Number.isFinite(s.count)?s.count:ticks.length;lastQuote=s.lastQuote??(ticks.length?ticks[ticks.length-1].quote:null);lastDigit=Number.isInteger(s.lastDigit)?s.lastDigit:(ticks.length?ticks[ticks.length-1].digit:null);}}catch(e){}}
+function renderBase(s){
+  $('tickCount').textContent=String(Math.max(count,Number(s.count)||0)); $('quote').textContent=lastQuote===null?'—':String(lastQuote); $('lastDigit').textContent=lastDigit===null?'—':String(lastDigit);
+  $('tickTime').textContent=ticks.length?new Date(ticks[ticks.length-1].epoch*1000).toLocaleTimeString():'—';$('historyCount').textContent=String(ticks.length);
+  $('analyze').disabled=!(serverConnected&&ticks.length>=30);
+}
+async function poll(){
+  try{
+    const symbol=$('market').value;
+    const [sr,tr]=await Promise.all([fetch('/api/status',{cache:'no-store'}),fetch('/api/ticks?limit=5000',{cache:'no-store'})]);
+    if(!sr.ok||!tr.ok)throw new Error('API request failed');
+    const s=await sr.json(), t=await tr.json();
+    if(s.symbol!==symbol){activeMarket=s.symbol||symbol;$('market').value=activeMarket;}
+    serverConnected=!!s.connected; const incoming=(t.ticks||[]).filter(x=>Number.isInteger(Number(x.digit))&&Number(x.digit)>=0&&Number(x.digit)<=9).map(x=>({...x,digit:Number(x.digit)}));
+    ticks=incoming.slice(-Math.max(600,Number($('lookback').value)+50)); count=Number(s.count)||ticks.length;
+    if(ticks.length){const latest=ticks[ticks.length-1];lastQuote=latest.quote;lastDigit=latest.digit;lastServerEpoch=latest.epoch;}
+    saveState();renderBase(s);
+    if(serverConnected){$('connect').disabled=true;$('disconnect').disabled=false;status('Server connected to Deriv; live ticks are collected by Render while the service is awake. Market: '+(s.symbol||symbol),'good');}
+    else{$('connect').disabled=false;$('disconnect').disabled=true;status('Deriv feed disconnected: '+(s.error||'waiting for server connection'),'bad');}
+    renderIntelligence();
+  }catch(e){serverConnected=false;$('connect').disabled=false;$('disconnect').disabled=true;status('Cannot reach the Render tick API. Check deployment and /api/status.','bad');$('analyze').disabled=true;}
+}
+async function connect(){manualDisconnect=false;$('connect').disabled=true;status('Requesting Deriv feed connection on server…');try{const r=await fetch('/api/connect',{method:'POST'});if(!r.ok)throw new Error('server returned '+r.status);await poll();}catch(e){status('Could not request server connection: '+e.message,'bad');$('connect').disabled=false;}}
+async function disconnect(){manualDisconnect=true;try{await fetch('/api/disconnect',{method:'POST'});}catch(e){}await poll();}
+async function changeMarket(){const symbol=$('market').value;stopCountdown();currentPrediction=null;$('predictionArea').classList.add('hidden');status('Switching server feed to '+symbol+'…');try{const r=await fetch('/api/market',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol})});const data=await r.json();if(!r.ok)throw new Error(data.error||'market switch failed');activeMarket=symbol;ticks=[];count=0;lastQuote=null;lastDigit=null;await poll();}catch(e){status('Market change failed: '+e.message,'bad');}}
+function transitionStats(sample){const mat=Array.from({length:10},()=>Array(10).fill(0)), totals=Array(10).fill(0),freq=Array(10).fill(0);for(const t of sample)freq[t.digit]++;for(let i=0;i<sample.length-1;i++){const a=sample[i].digit,b=sample[i+1].digit;mat[a][b]++;totals[a]++;}return{mat,totals,freq};}
+function modeOf(freq){let m=0;for(let i=1;i<10;i++)if(freq[i]>freq[m])m=i;return m;}
+function streak(sample, test){if(!sample.length)return 0;const v=test(sample[sample.length-1].digit);let n=0;for(let i=sample.length-1;i>=0;i--){if(test(sample[i].digit)!==v)break;n++;}return (v?'':'not ')+n;}
+function renderIntelligence(){
+ const n=Number($('lookback').value), sample=ticks.slice(-n);if(sample.length<10)return;
+ const {mat,totals,freq}=transitionStats(sample), current=sample[sample.length-1].digit, even=sample.filter(t=>t.digit%2===0).length, under=sample.filter(t=>t.digit<=4).length;
+ const odd=sample.length-even, over=sample.length-under, evenPct=100*even/sample.length, underPct=100*under/sample.length;
+ $('evenOdd').textContent=`Even ${evenPct.toFixed(1)}% / Odd ${(100-evenPct).toFixed(1)}%`;$('evenBar').style.width=evenPct+'%';
+ $('underOver').textContent=`0–4 ${underPct.toFixed(1)}% / 5–9 ${(100-underPct).toFixed(1)}%`;$('underBar').style.width=underPct+'%';
+ $('eoStreak').textContent=streak(sample,d=>d%2===0).replace('not ','');$('hlStreak').textContent=streak(sample,d=>d>=5).replace('not ','');
+ $('avgDigit').textContent=(sample.reduce((a,t)=>a+t.digit,0)/sample.length).toFixed(2);$('modeDigit').textContent=String(modeOf(freq));
+ const pair=sample.length>1?''+sample[sample.length-2].digit+current:String(current).padStart(2,'0');$('lastPair').textContent=pair;
+ const pairCounts=Array(100).fill(0), pairNext=Array.from({length:100},()=>Array(10).fill(0));
+ for(let i=0;i<sample.length-1;i++){const p=sample[i].digit*10+sample[i+1].digit;pairCounts[p]++;if(i+2<sample.length)pairNext[p][sample[i+2].digit]++;}
+ const pn=pairNext[Number(pair)], pf=modeOf(pn);$('pairFollower').textContent=pn.reduce((a,b)=>a+b,0)>=3?`${pf} (${(100*pn[pf]/pn.reduce((a,b)=>a+b,0)).toFixed(1)}%)`:'Not enough pair history';
+ const csvBest=CSV_MODEL.best[current], liveRow=mat[current], liveTotal=totals[current];let liveBest=0;for(let d=1;d<10;d++)if(liveRow[d]>liveRow[liveBest])liveBest=d;
+ const pairTotal=pn.reduce((a,b)=>a+b,0), pairBest=pairTotal?modeOf(pn):null;
+ // Blend the CSV follower (highest weight) with live transitions, the current two-digit follower, and recent frequency.
+ const scores=Array(10).fill(0);for(let d=0;d<10;d++){
+   scores[d]+=0.45*(d===csvBest?1:0);scores[d]+=0.30*((liveTotal>=8)?(liveRow[d]+0.5)/(liveTotal+5):0.1);
+   scores[d]+=0.15*(pairTotal>=3?(pn[d]+0.5)/(pairTotal+5):0.1);scores[d]+=0.10*(freq[d]+1)/(sample.length+10);
+ }
+ const ranking=scores.map((score,d)=>({d,score})).sort((a,b)=>b.score-a.score), top=ranking[0], second=ranking[1];
+ $('combinedSummary').textContent=`Current digit ${current}. CSV follower: ${csvBest}; recent live follower: ${liveTotal>=8?liveBest:'insufficient data'}; two-digit follower: ${pairTotal>=3?pairBest:'insufficient data'}. Combined rank: ${top.d}.`;
+ $('candidateRanking').innerHTML=ranking.slice(0,5).map((x,i)=>`<div style="margin:8px 0"><div class="row" style="justify-content:space-between"><span>${i+1}. Digit ${x.d}${x.d===csvBest?' • CSV follower':''}</span><b>${(100*x.score).toFixed(2)} score</b></div><div class="meter"><span style="width:${100*x.score/Math.max(top.score,.0001)}%"></span></div></div>`).join('');
+ $('hotCold').innerHTML=freq.map((c,d)=>({d,c,p:100*c/sample.length})).sort((a,b)=>b.p-a.p).map(x=>`<span class="tag">${x.d}: ${x.p.toFixed(1)}%</span>`).join('');
+ const maxPair=Math.max(1,...pairCounts);$('heatmap').innerHTML=pairCounts.map((c,i)=>`<div class="heatcell ${c>=Math.max(2,maxPair*.75)?'hot':''}" title="Pair ${String(i).padStart(2,'0')}: ${c} observations">${String(i).padStart(2,'0')}<br>${c}</div>`).join('');
+}
+function analyze(){
+ if(!serverConnected){status('Server feed is not connected. Tap Connect live ticks first.','bad');return;}
+ const n=Number($('lookback').value),sample=ticks.slice(-n);if(sample.length<30){status('Need at least 30 live ticks. Current: '+sample.length,'bad');return;}
+ const current=sample[sample.length-1].digit,{mat,totals}=transitionStats(sample),csvBest=CSV_MODEL.best[current],csvCount=CSV_MODEL.bestCounts[current],csvTotal=CSV_MODEL.totals[current],csvRate=CSV_MODEL.rates[current];
+ const liveRow=mat[current],liveTotal=totals[current];let liveBest=0;for(let d=1;d<10;d++)if(liveRow[d]>liveRow[liveBest])liveBest=d;
+ const pair=sample.length>1?sample[sample.length-2].digit*10+current:current,pairNext=Array(10).fill(0);let pairTotal=0;for(let i=0;i<sample.length-2;i++)if(sample[i].digit*10+sample[i+1].digit===pair){pairNext[sample[i+2].digit]++;pairTotal++;}
+ const pairBest=pairNext.indexOf(Math.max(...pairNext));
+ const scores=Array(10).fill(0);const freq=Array(10).fill(0);sample.forEach(t=>freq[t.digit]++);
+ for(let d=0;d<10;d++){scores[d]+=.45*(d===csvBest?1:0);scores[d]+=.30*(liveTotal>=8?(liveRow[d]+.5)/(liveTotal+5):.1);scores[d]+=.15*(pairTotal>=3?(pairNext[d]+.5)/(pairTotal+5):.1);scores[d]+=.10*(freq[d]+1)/(sample.length+10);}
+ const ranked=scores.map((score,d)=>({d,score})).sort((a,b)=>b.score-a.score), best=ranked[0].d, second=ranked[1];currentPrediction=best;
+ $('predDigit').textContent=String(best);$('predSummary').textContent=`Latest digit ${current}. CSV most-common follower: ${csvBest} (${csvCount}/${csvTotal}, ${(csvRate*100).toFixed(1)}% historical rate). Combined ranking selects ${best}.`;
+ $('csvFollower').textContent=String(csvBest);$('csvRate').textContent=(csvRate*100).toFixed(1)+'% ('+csvCount+'/'+csvTotal+')';$('liveFollower').textContent=liveTotal>=8?`${liveBest} (${(100*liveRow[liveBest]/liveTotal).toFixed(1)}%)`:'Not enough data';$('liveSamples').textContent=String(liveTotal);$('transitionSamples').textContent=String(csvTotal);$('transitionRate').textContent=(csvRate*100).toFixed(1)+'%';
+ $('modelNote').textContent=(activeMarket==='1HZ100V'?'Market matches CSV source. ':'Warning: CSV is from 1HZ100V; current market is '+activeMarket+'. ')+(liveTotal>=8?(liveBest===csvBest?'Live transition agrees with CSV follower. ':'Live transition disagrees with CSV follower. '):'Insufficient live transitions for cross-check. ')+(pairTotal>=3?'Two-digit context included. ':'Two-digit context has limited data. ')+'The combined rank is a heuristic score, not a calibrated probability.';
+ $('historyCount').textContent=String(sample.length);$('predictionArea').classList.remove('hidden');stopCountdown();deadline=Date.now()+30000;
+ $('windowStatus').textContent='Enter digit '+best+' manually in Deriv Bot if you choose to proceed. No trade is placed automatically.';
+ const timer=()=>{const left=Math.max(0,Math.ceil((deadline-Date.now())/1000));$('countdown').textContent=left>0?'Time to review/enter prediction: '+left+' seconds':'Window expired — request a fresh analysis.';if(!left){stopCountdown();$('windowStatus').textContent='Expired. No trade was placed. Press ANALYZE NEXT DIGIT for fresh analysis.';}};timer();predictionTimer=setInterval(timer,250);$('predictionArea').scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+$('connect').addEventListener('click',connect);$('disconnect').addEventListener('click',disconnect);$('analyze').addEventListener('click',analyze);$('market').addEventListener('change',changeMarket);$('lookback').addEventListener('change',()=>{renderIntelligence();});
+$('clearPrediction').addEventListener('click',()=>{stopCountdown();currentPrediction=null;$('predictionArea').classList.add('hidden');status('Ready. Press ANALYZE NEXT DIGIT for a fresh analysis.','good');});
+$('copyDigit').addEventListener('click',async()=>{if(currentPrediction===null)return;try{await navigator.clipboard.writeText(String(currentPrediction));$('windowStatus').textContent='Digit copied. Enter it manually if you choose.';}catch(e){$('windowStatus').textContent='Clipboard blocked. Read the large digit above and enter it manually.';}});
+activeMarket=$('market').value;loadSavedState(activeMarket);poll();pollTimer=setInterval(poll,1000);
+})();
+</script>
+</body>
+</html>
